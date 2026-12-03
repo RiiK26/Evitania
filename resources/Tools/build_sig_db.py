@@ -464,7 +464,7 @@ TARGETS = [
     ),
     (
         "OfflineProgressService",
-        "GetCombatCalculator",
+        "GetCalculatorForSkill",
         0,
         [("_combatCalculator", "OfflineProgressService")],
     ),

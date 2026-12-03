@@ -304,7 +304,7 @@ DEFAULT_TARGETS = [
     ),
     (
         "OfflineProgressService",
-        "GetCombatCalculator",
+        "GetCalculatorForSkill",
         "_combatCalculator",
         "OfflineProgressService",
     ),
