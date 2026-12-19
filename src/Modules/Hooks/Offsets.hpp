@@ -73,10 +73,6 @@ namespace Offsets
   constexpr int currency          = 0x18;
   constexpr int cost              = 0x48;
   constexpr int itemAmount        = 0x18;
-  constexpr int _portal           = 0x38;
-  constexpr int difficulty        = 0x30;
-  constexpr int mobKillsToOpen    = 0x20;
-  constexpr int enemy             = 0x28;
   constexpr int _rewarder         = 0x20;
   constexpr int _view             = 0x30;
   constexpr int networkPlayerSync = 0x88;
