@@ -846,13 +846,34 @@ def main():
         )
         sys.exit(1)
 
-    # 5. Update config.json metadata
+    # 5. Update config.json metadata & signature summary
+    signatures = config.get("signatures", {})
+    signature_summary = {
+        "status": "DEGRADED" if results.get("degraded") else "HEALTHY",
+        "total_entries": len(signatures),
+        "scanned_signatures": results["total_signatures"],
+        "matched_signatures": results["matched_signatures"],
+        "il2cpp_structures": sum(1 for k in signatures if k.startswith("Il2Cpp_")),
+        "broken_signatures": results["broken_signatures"],
+        "ambiguous_signatures": [
+            {"signature": sig, "matches": count}
+            for sig, count in results["ambiguous_signatures"]
+        ],
+        "degraded_signatures": results["degraded_signatures"],
+        "offsets_total": results["total_offsets"],
+        "offsets_semantic": results["semantic_matches"],
+        "offsets_hardcoded": results["hardcoded_offsets"],
+        "semantic_shifts": results["semantic_shifts"],
+        "failed_offsets": results["failed_offsets"],
+        "stale_offsets": results["stale_offsets"],
+    }
     ordered_config = {
         "project_name": config.get("project_name", "Evitania"),
         "version": game_version,
         "steam_build_id": current_build_id,
         "assembly_sha256": current_sha256,
-        "signatures": config.get("signatures", {}),
+        "signature_summary": signature_summary,
+        "signatures": signatures,
     }
 
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
