@@ -28,10 +28,7 @@
 #include "../../Modules/Hooks/Signatures.hpp"
 #include "../../Modules/Menu/Menu.hpp"
 
-#include <algorithm>
-#include <mutex>
 #include <string>
-#include <vector>
 
 namespace Features
 {
@@ -55,11 +52,7 @@ namespace Features
       return Orig_OfflineProgressService_CanUseTimeskip(__this, method_info);
     }
 
-    static std::string        s_LastEnemyUniqueName = "";
-    static std::vector<void*> s_ActiveTriggers;
-    static std::mutex         s_TriggerMutex;
-    static int64_t            s_PendingTimeskipPortalKills = 0;
-    static void*              s_StatisticsService          = nullptr;
+    static std::string s_LastEnemyUniqueName = "";
 
     inline bool IsUnityObjectAlive(void* obj)
     {
@@ -139,32 +132,8 @@ namespace Features
         // Patch THIS newly allocated snapshot instance so Calculate() never returns NULL.
         void* enemyUniqueName = nullptr;
 
-        // Priority A: Target enemy of active stage lock portal trigger
-        {
-          std::lock_guard<std::mutex> lock(s_TriggerMutex);
-          s_ActiveTriggers.erase(
-            std::remove_if(
-              s_ActiveTriggers.begin(), s_ActiveTriggers.end(), [](void* t) { return !IsUnityObjectAlive(t); }
-            ),
-            s_ActiveTriggers.end()
-          );
-
-          for (void* trigger : s_ActiveTriggers) {
-            if (!trigger || !IsUnityObjectAlive(trigger))
-              continue;
-            void* enemyCard = *(void**) ((uintptr_t) trigger + Offsets::enemy);
-            if (!enemyCard || !IsUnityObjectAlive(enemyCard))
-              continue;
-            void* uName = *(void**) ((uintptr_t) enemyCard + Offsets::uniqueName);
-            if (uName) {
-              enemyUniqueName = uName;
-              break;
-            }
-          }
-        }
-
-        // Priority B: Target enemy from combatCalculator._currentSpawner
-        if (!enemyUniqueName && __this) {
+        // Priority A: Target enemy from combatCalculator._currentSpawner
+        if (__this) {
           void* combatCalc = *(void**) ((uintptr_t) __this + Offsets::_combatCalculator);
           if (combatCalc) {
             void* spawner = *(void**) ((uintptr_t) combatCalc + Offsets::_currentSpawner);
@@ -184,12 +153,12 @@ namespace Features
           }
         }
 
-        // Priority C: Cached enemy name from previous use in this session
+        // Priority B: Cached enemy name from previous use in this session
         if (!enemyUniqueName && !s_LastEnemyUniqueName.empty()) {
           enemyUniqueName = IL2CPP::String::New(s_LastEnemyUniqueName.c_str());
         }
 
-        // Priority D: First registered enemy from _cardDatabase
+        // Priority C: First registered enemy from _cardDatabase
         if (!enemyUniqueName && __this) {
           void* cardDb = *(void**) ((uintptr_t) __this + Offsets::_cardDatabase);
           if (cardDb) {
@@ -232,56 +201,8 @@ namespace Features
       return snapshot;
     }
 
-    // Helper to compare IL2CPP System_String pointers
-    inline bool AreStringsEqual(void* strA, void* strB)
-    {
-      if (strA == strB)
-        return true;
-      if (!strA || !strB)
-        return false;
-      auto* sA = reinterpret_cast<Unity::System_String*>(strA);
-      auto* sB = reinterpret_cast<Unity::System_String*>(strB);
-      if (sA->m_iLength != sB->m_iLength)
-        return false;
-      if (sA->m_iLength <= 0)
-        return true;
-      if (sA->m_iLength > 256)
-        return false;
-      return sA->ToString() == sB->ToString();
-    }
-
-    // MobKillTrigger lifetime hooks to track active stage lock portals
-    void (*Orig_MobKillTrigger_OnEnable)(void* __this, void* method_info) = nullptr;
-    void Hook_MobKillTrigger_OnEnable(void* __this, void* method_info)
-    {
-      if (__this) {
-        std::lock_guard<std::mutex> lock(s_TriggerMutex);
-        if (std::find(s_ActiveTriggers.begin(), s_ActiveTriggers.end(), __this) == s_ActiveTriggers.end()) {
-          s_ActiveTriggers.push_back(__this);
-        }
-      }
-      Orig_MobKillTrigger_OnEnable(__this, method_info);
-    }
-
-    void (*Orig_MobKillTrigger_OnDisable)(void* __this, void* method_info) = nullptr;
-    void Hook_MobKillTrigger_OnDisable(void* __this, void* method_info)
-    {
-      if (__this) {
-        std::lock_guard<std::mutex> lock(s_TriggerMutex);
-        auto                        it = std::find(s_ActiveTriggers.begin(), s_ActiveTriggers.end(), __this);
-        if (it != s_ActiveTriggers.end()) {
-          s_ActiveTriggers.erase(it);
-        }
-      }
-      Orig_MobKillTrigger_OnDisable(__this, method_info);
-    }
-
-    void (*Orig_MobKillTrigger_Apply)(void* __this, int64_t mobkills, void* method_info) = nullptr;
-    void Hook_MobKillTrigger_Apply(void* __this, int64_t mobkills, void* method_info)
-    {
-      Orig_MobKillTrigger_Apply(__this, mobkills, method_info);
-    }
-
+    // Note: MobKillTrigger was removed in game version 0.401.2 and replaced by
+    // Services.World.Locations.MonstersKilledEvaluator listening to StatisticsService.OnPortalKillsChanged.
     void (*Orig_StatisticsService_AddPortalKill)(
       void* __this, int32_t difficulty, void* enemyId, int64_t amount, void* method_info
     ) = nullptr;
@@ -289,46 +210,7 @@ namespace Features
       void* __this, int32_t difficulty, void* enemyId, int64_t amount, void* method_info
     )
     {
-      if (__this) {
-        s_StatisticsService = __this;
-      }
       Orig_StatisticsService_AddPortalKill(__this, difficulty, enemyId, amount, method_info);
-    }
-
-    void (*Orig_MobKillTrigger_Start)(void* __this, void* method_info) = nullptr;
-    void Hook_MobKillTrigger_Start(void* __this, void* method_info)
-    {
-      if (__this) {
-        std::lock_guard<std::mutex> lock(s_TriggerMutex);
-        if (std::find(s_ActiveTriggers.begin(), s_ActiveTriggers.end(), __this) == s_ActiveTriggers.end()) {
-          s_ActiveTriggers.push_back(__this);
-        }
-      }
-
-      if (Menu::Config.bHourglassBypass && __this && IsUnityObjectAlive(__this) && s_PendingTimeskipPortalKills > 0) {
-        void* enemyCard = *(void**) ((uintptr_t) __this + Offsets::enemy);
-        if (enemyCard && IsUnityObjectAlive(enemyCard)) {
-          void*   portalEnemyId = *(void**) ((uintptr_t) enemyCard + Offsets::uniqueName);
-          int32_t portalDiff    = *(int32_t*) ((uintptr_t) __this + Offsets::difficulty);
-          if (portalEnemyId) {
-            void* pStatService = s_StatisticsService;
-            if (!pStatService) {
-              pStatService = IL2CPP::Class::Utils::GetStaticField("Services.StatisticsService", "Instance");
-            }
-            if (pStatService && Orig_StatisticsService_AddPortalKill) {
-              Orig_StatisticsService_AddPortalKill(
-                pStatService, portalDiff, portalEnemyId, s_PendingTimeskipPortalKills, nullptr
-              );
-            }
-            int32_t reqKills = *(int32_t*) ((uintptr_t) __this + Offsets::mobKillsToOpen);
-            if (s_PendingTimeskipPortalKills >= reqKills && Orig_MobKillTrigger_Apply) {
-              Orig_MobKillTrigger_Apply(__this, s_PendingTimeskipPortalKills, nullptr);
-            }
-          }
-        }
-        s_PendingTimeskipPortalKills = 0;
-      }
-      Orig_MobKillTrigger_Start(__this, method_info);
     }
 
     void (*Orig_StatisticsService_AddKillWithPortalProgress)(
@@ -338,48 +220,7 @@ namespace Features
       void* __this, int32_t difficulty, void* enemyId, int64_t amount, void* method_info
     )
     {
-      if (__this) {
-        s_StatisticsService = __this;
-      }
-
       Orig_StatisticsService_AddKillWithPortalProgress(__this, difficulty, enemyId, amount, method_info);
-
-      if (Menu::Config.bHourglassBypass && amount > 0) {
-        std::lock_guard<std::mutex> lock(s_TriggerMutex);
-        s_ActiveTriggers.erase(
-          std::remove_if(
-            s_ActiveTriggers.begin(), s_ActiveTriggers.end(), [](void* t) { return !IsUnityObjectAlive(t); }
-          ),
-          s_ActiveTriggers.end()
-        );
-
-        if (s_ActiveTriggers.empty()) {
-          // If in town or a scene without triggers, store pending kills so the next stage entered gets them
-          s_PendingTimeskipPortalKills += amount;
-        }
-        else {
-          for (void* trigger : s_ActiveTriggers) {
-            if (!trigger || !IsUnityObjectAlive(trigger))
-              continue;
-            void* enemyCard = *(void**) ((uintptr_t) trigger + Offsets::enemy);
-            if (!enemyCard || !IsUnityObjectAlive(enemyCard))
-              continue;
-            void*   portalEnemyId = *(void**) ((uintptr_t) enemyCard + Offsets::uniqueName);
-            int32_t portalDiff    = *(int32_t*) ((uintptr_t) trigger + Offsets::difficulty);
-            if (portalEnemyId) {
-              bool needPortalKill = (!AreStringsEqual(portalEnemyId, enemyId) || portalDiff != difficulty)
-                                 && Orig_StatisticsService_AddPortalKill;
-              if (needPortalKill) {
-                Orig_StatisticsService_AddPortalKill(__this, portalDiff, portalEnemyId, amount, nullptr);
-              }
-              int32_t reqKills = *(int32_t*) ((uintptr_t) trigger + Offsets::mobKillsToOpen);
-              if (amount >= reqKills && Orig_MobKillTrigger_Apply) {
-                Orig_MobKillTrigger_Apply(trigger, amount, nullptr);
-              }
-            }
-          }
-        }
-      }
     }
 
     void Initialize()
@@ -412,24 +253,6 @@ namespace Features
       HOOK_SIGNATURE(
         "OfflineProgressService::CurrentActivitySnapshot", Signatures::OfflineProgressService_CurrentActivitySnapshot,
         Hook_OfflineProgressService_CurrentActivitySnapshot, Orig_OfflineProgressService_CurrentActivitySnapshot
-      );
-
-      HOOK_SIGNATURE(
-        "MobKillTrigger::OnEnable", Signatures::MobKillTrigger_OnEnable, Hook_MobKillTrigger_OnEnable,
-        Orig_MobKillTrigger_OnEnable
-      );
-
-      HOOK_SIGNATURE(
-        "MobKillTrigger::OnDisable", Signatures::MobKillTrigger_OnDisable, Hook_MobKillTrigger_OnDisable,
-        Orig_MobKillTrigger_OnDisable
-      );
-
-      HOOK_SIGNATURE(
-        "MobKillTrigger::Apply", Signatures::MobKillTrigger_Apply, Hook_MobKillTrigger_Apply, Orig_MobKillTrigger_Apply
-      );
-
-      HOOK_SIGNATURE(
-        "MobKillTrigger::Start", Signatures::MobKillTrigger_Start, Hook_MobKillTrigger_Start, Orig_MobKillTrigger_Start
       );
 
       HOOK_SIGNATURE(

@@ -491,33 +491,6 @@ TARGETS = [
     ("OfflineProgressService", "CanUseTimeskip", 0, []),
     ("OfflineProgressService", "CurrentActivitySnapshot", 0, []),
     (
-        "MobKillTrigger",
-        "Start",
-        0,
-        [
-            ("mobKillsToOpen", "mobKillsToOpen", "MobKillTrigger"),
-            ("enemy", "enemy", "MobKillTrigger"),
-        ],
-    ),
-    (
-        "MobKillTrigger",
-        "Apply",
-        0,
-        [
-            ("_portal", "_portal", "MobKillTrigger"),
-        ],
-    ),
-    (
-        "MobKillTrigger",
-        "CurrentKills",
-        0,
-        [
-            ("difficulty", "difficulty", "MobKillTrigger"),
-        ],
-    ),
-    ("MobKillTrigger", "OnEnable", 0, []),
-    ("MobKillTrigger", "OnDisable", 0, []),
-    (
         "EnemyCard",
         "get_UniqueName",
         0,
